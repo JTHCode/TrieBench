@@ -88,7 +88,7 @@ class Trie:
     ----------
     O(n log n) when sorting; O(n) when `presorted=True`.
     """
-    items = (normalize(w) for w in words)
+    items = words if normalize is None else (normalize(w) for w in words)
 
     if not presorted:
       return sorted(set(items)) if dedup else sorted(items)
@@ -357,7 +357,8 @@ class Trie:
     - Traversal order follows child insertion order. Sort keys in `child_iter`
       if lexicographic order is required.
     """
-    prefix = normalize(prefix)
+    if normalize is not None:
+      prefix = normalize(prefix)
     node = self.prefix_search(prefix, normalize)
     if node is None:
       return

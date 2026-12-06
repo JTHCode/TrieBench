@@ -38,6 +38,15 @@ def generate_random_words(num_words, seed=None, unique=False):
 
 
 
+def generate_distinct_words(num_words, seed=None):
+  """Return `num_words` distinct words sampled without replacement from the full
+  dictionary (words_alpha.txt, ~370k words), in random order."""
+  if num_words < 1 or num_words > len(WORDS_BROAD):
+    raise ValueError(f"num_words must be between 1 and {len(WORDS_BROAD)}")
+  return random.Random(seed).sample(WORDS_BROAD, num_words)
+
+
+
 def gen_words_with_prefix_freq(num_words, prefix_freq=0.0, seed=None, unique=False):
   """Generates a list of words with a given prefix frequency.
   A higher prefix_freq means more words will share common prefixes.

@@ -110,17 +110,11 @@ class RadixNode:
     if isinstance(e, dict): 
       return e.get(ch)
     
-    # Optimized list search using binary search for sorted edges
-    left, right = 0, len(e) - 1
-    while left <= right:
-      mid = (left + right) // 2
-      key = e[mid][0]
-      if key[0] == ch:
-        return e[mid]
-      elif key[0] < ch:
-        left = mid + 1
-      else:
-        right = mid - 1
+    # Edge lists are small (promoted to a dict at fanout_switch) and kept in arrival
+    # order, so a linear scan is correct; a binary search would assume sorted edges.
+    for entry in e:
+      if entry[0][0] == ch:
+        return entry
     return None
 
 
@@ -216,28 +210,26 @@ class CompressedTrie:
 
   @staticmethod
   def _lcp(a, b):
-    """Helper to Return the length of the Longest Common Prefix between a and b."""
-    # Use os.path.commonprefix for better performance on longer strings
-    import os
-    common = os.path.commonprefix([a, b])
-    return len(common)
-  
+    """Length of the longest common prefix of a and b."""
+    # Fast path (C speed): one string is a prefix of the other, the usual case on a full edge match.
+    if len(a) >= len(b):
+      if a.startswith(b):
+        return len(b)
+    elif b.startswith(a):
+      return len(a)
+    # Otherwise they differ before the shorter one ends, so this loop always stops in range.
+    i = 0
+    while a[i] == b[i]:
+      i += 1
+    return i
+
   @staticmethod
   def _lcp_with_indices(a, a_start, b, b_start):
-    """Helper to find LCP between substrings starting at given indices."""
-    # Optimized version using direct character comparison
+    """Length of the longest common prefix of a[a_start:] and b[b_start:]."""
+    if b_start == 0 and a.startswith(b, a_start):   # whole label matches (C speed)
+      return len(b)
+    n = min(len(a) - a_start, len(b) - b_start)
     i = 0
-    a_len = len(a) - a_start
-    b_len = len(b) - b_start
-    n = min(a_len, b_len)
-    
-    # Unroll loop for small strings (common case)
-    if n <= 4:
-      while i < n and a[a_start + i] == b[b_start + i]:
-        i += 1
-      return i
-    
-    # For longer strings, use chunked comparison
     while i < n and a[a_start + i] == b[b_start + i]:
       i += 1
     return i
@@ -267,7 +259,7 @@ class CompressedTrie:
     list[str]
     Normalized (and possibly sorted/deduplicated) words ready for batch ops.
     """
-    items = (normalize(w) for w in words)
+    items = words if normalize is None else (normalize(w) for w in words)
   
     if not presorted:
       return sorted(set(items)) if dedup else sorted(items)
@@ -356,87 +348,59 @@ class CompressedTrie:
     ~O(total new characters created) plus O(n log n) if sorting is needed.
     """
     words = self._prepare_batch(words, normalize, dedup, presorted)
-    
-    # Cache method references for performance
+
     lcp_with_indices = self._lcp_with_indices
-    
+
     prev = ''
-    path_nodes = [self.root]
-    
+    # Nodes on the path to the previous word, each with the number of characters
+    # consumed to reach it (a node can span several characters, so depth != index).
+    stack = [(self.root, 0)]
+
     for w in words:
-        # Calculate LCP with previous word using indices to avoid slicing
-        lp, lw = len(prev), len(w)
-        i = 0
-        while i < lp and i < lw and prev[i] == w[i]:
-            i += 1
-        
-        # Truncate path to LCP point
-        path_nodes = path_nodes[:i + 1]
-        
-        # Start from LCP point
-        node = path_nodes[-1]
-        remaining_start = i
-        
-        # Insert remaining characters using indices instead of slicing
-        while remaining_start < len(w):
-            first_char = w[remaining_start]
-            edge_info = node._get(first_char)
-            
-            if edge_info is None:
-                # No existing edge - create new one
-                new_node = RadixNode(True)
-                remaining_str = w[remaining_start:]
-                node._set(remaining_str, new_node)
-                path_nodes.append(new_node)
-                remaining_start = len(w)  # Word is fully inserted
-                break
-                
-            label, child = edge_info
-            lcp_len = lcp_with_indices(w, remaining_start, label, 0)
-            
-            if lcp_len == len(label):
-                # Full edge match - descend
-                remaining_start += lcp_len
-                node = child
-                path_nodes.append(node)
-                continue
-                
-            if lcp_len > 0:
-                # Partial match - split edge
-                shared = label[:lcp_len]
-                old_suffix = label[lcp_len:]
-                new_suffix = w[remaining_start + lcp_len:]
-                
-                # Create intermediate node
-                mid_node = RadixNode(is_terminal=(new_suffix == ""))
-                
-                # Update parent to point to intermediate node
-                node._set(shared, mid_node)
-                
-                # Reattach old child
-                mid_node._set(old_suffix, child)
-                
-                # Add new child if there's a suffix
-                if new_suffix:
-                    mid_node._set(new_suffix, RadixNode(True))
-                
-                path_nodes.append(mid_node)
-                remaining_start = len(w)  # Word is fully inserted
-                break
-            else:
-                # No match - create new edge
-                new_node = RadixNode(True)
-                remaining_str = w[remaining_start:]
-                node._set(remaining_str, new_node)
-                path_nodes.append(new_node)
-                remaining_start = len(w)  # Word is fully inserted
-                break
-        
-        # Mark final node as terminal if word ended exactly at a node
-        if remaining_start >= len(w):  # Word ended exactly at a node
-            node.is_terminal = True
-            
-        prev = w
+      lw = len(w)
+      lp = len(prev)
+      i = 0
+      while i < lp and i < lw and prev[i] == w[i]:
+        i += 1
+
+      # Keep only nodes that lie on w's path (consumed characters <= shared prefix).
+      while stack[-1][1] > i:
+        stack.pop()
+      node, pos = stack[-1]
+
+      while pos < lw:
+        edge = node._get(w[pos])
+        if edge is None:
+          leaf = RadixNode(True)
+          node._set(w[pos:], leaf)
+          stack.append((leaf, lw))
+          node = leaf
+          break
+
+        label, child = edge
+        k = lcp_with_indices(w, pos, label, 0)
+        if k == len(label):
+          pos += k
+          node = child
+          stack.append((node, pos))
+          continue
+
+        # Partial match: split the edge at k characters.
+        new_suffix = w[pos + k:]
+        mid = RadixNode(is_terminal=(new_suffix == ""))
+        node._set(label[:k], mid)
+        mid._set(label[k:], child)
+        stack.append((mid, pos + k))
+        node = mid
+        if new_suffix:
+          leaf = RadixNode(True)
+          mid._set(new_suffix, leaf)
+          stack.append((leaf, lw))
+          node = leaf
+        break
+
+      node.is_terminal = True
+      prev = w
 
 
   def single_delete(self, word, normalize=str.casefold):
@@ -552,107 +516,71 @@ class CompressedTrie:
     """
     words = self._prepare_batch(words, normalize, dedup, presorted)
 
-    # Cache method references for performance
     lcp_with_indices = self._lcp_with_indices
 
     prev = ""
-    path_nodes = [self.root]  
-    path_edges = [""] 
+    # Path to the previous word: (node, characters consumed, label of the incoming edge).
+    # A node can span several characters, so depth is tracked explicitly.
+    stack = [(self.root, 0, "")]
 
     deleted = 0
     missing = 0
 
     for w in words:
-      # Calculate LCP with previous word
-      lp, lw = len(prev), len(w)
+      lw = len(w)
+      lp = len(prev)
       i = 0
       while i < lp and i < lw and prev[i] == w[i]:
         i += 1
+      while stack[-1][1] > i:
+        stack.pop()
 
-      # Truncate path to LCP point
-      path_nodes = path_nodes[:i + 1]
-      path_edges = path_edges[:i + 1]
-
-      node = path_nodes[-1]
-      remaining_start = i
+      node, pos, _ = stack[-1]
       ok = True
-      
-      # Traverse remaining path using indices
-      while remaining_start < len(w):
-        first_char = w[remaining_start]
-        edge_info = node._get(first_char)
-        
-        if edge_info is None:
+      while pos < lw:
+        edge = node._get(w[pos])
+        if edge is None:
           ok = False
           break
-          
-        label, child = edge_info
-        lcp_len = lcp_with_indices(w, remaining_start, label, 0)
-        
-        if lcp_len < len(label):
+        label, child = edge
+        if lcp_with_indices(w, pos, label, 0) < len(label):
           ok = False
           break
-          
-        remaining_start += lcp_len
+        pos += len(label)
         node = child
-        path_nodes.append(node)
-        path_edges.append(label)
+        stack.append((node, pos, label))
 
+      prev = w
       if not ok or not node.is_terminal:
         missing += 1
-        prev = w
         continue
 
       node.is_terminal = False
       deleted += 1
+      if len(stack) == 1:        # the empty word lives on the root; nothing to prune
+        continue
 
-      # Prune upward and coalesce edges
-      idx = len(path_nodes) - 1
-      while idx > 0:
-        cur = path_nodes[idx]
-        if cur.is_terminal:
-          break
-          
-        deg = cur._degree()
-        if deg == 1:
-          # Coalesce unary non-terminal nodes
-          only = cur._only_edge()
-          if only is not None:
-            child_label, grand = only
-            parent = path_nodes[idx - 1]
-            parent_label = path_edges[idx]
-            
-            # Update parent edge to include child label
-            parent._set(parent_label + child_label, grand)
-            cur = parent
-            
-            # Continue coalescing upward
-            while idx > 1 and not cur.is_terminal and cur._degree() == 1:
-              idx -= 1
-              cur = path_nodes[idx - 1]
-              parent_label = path_edges[idx]
-              only = cur._only_edge()
-              if only is not None:
-                child_label, grand = only
-                cur._set(parent_label + child_label, grand)
-                cur = cur
-              else:
-                break
-          break
-        elif deg == 0:
-          # Remove empty node
-          parent = path_nodes[idx - 1]
-          parent_label = path_edges[idx]
-          parent._del(parent_label[0])
-          cur = parent
-        else:
-          break
-        idx -= 1
-      prev = w
+      _, _, in_label = stack[-1]
+      parent = stack[-2][0]
+      deg = node._degree()
+      if deg == 0:
+        # Leaf: drop it, then merge the parent with its last child if it is now a pass-through.
+        parent._del(in_label[0])
+        stack.pop()
+        if len(stack) > 1 and not parent.is_terminal and parent._degree() == 1:
+          p_label = stack[-1][2]
+          grandparent = stack[-2][0]
+          child_label, grand = parent._only_edge()
+          grandparent._set(p_label + child_label, grand)
+          stack.pop()
+      elif deg == 1:
+        # Pass-through node: merge it with its only child.
+        child_label, grand = node._only_edge()
+        parent._set(in_label + child_label, grand)
+        stack.pop()
+
     return deleted, missing
-  
-    
-    
+
 
   def prefix_search(self, prefix, normalize=str.casefold):
     """Locate the node for a given prefix in the compressed (radix/Patricia) trie.

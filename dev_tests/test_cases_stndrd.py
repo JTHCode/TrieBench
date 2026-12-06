@@ -17,9 +17,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 # Import the implementation under test
 # ------------------------------------------------------------------------------
 try:
-    from tries.compressed_trie import CompressedTrie  # adjust if your file/module name differs
+    from tries.standard_trie import Trie as CompressedTrie  # alias: this file tests the standard Trie
 except Exception as e:
-    print("[FAIL] Could not import Trie from compressed_trie.py")
+    print("[FAIL] Could not import Trie from standard_trie.py")
     print("       Import error:", repr(e))
     sys.exit(1)
 
