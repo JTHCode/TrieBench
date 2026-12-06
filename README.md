@@ -1,7 +1,7 @@
-Trie vs Comperessed Trie Research App
+Trie vs Compressed Trie Research App
 ===============
-This project is used to compare peformance and efficiency metrics between a **Trie** and a **Compressed Trie**. 
-Multiple different operations and metrics will be compared (see list below). The results of these tests can be used to help determain which data structure is optimal for a given use case.
+This project is used to compare performance and efficiency metrics between a **Trie** and a **Compressed Trie**. 
+Multiple different operations and metrics will be compared (see list below). The results of these tests can be used to help determine which data structure is optimal for a given use case.
 
 -----------
 ## **Tests to perform**: ##
@@ -18,7 +18,7 @@ Multiple different operations and metrics will be compared (see list below). The
 * Memory
   * Node count
   * Memory usage
-  * Avergae branching factor (*Edge count // Node count)
+  * Average branching factor (*Edge count // Node count)
 * Timed operations (*Using time.perf_counter_ns()*)
   * Bulk insert
   * Bulk deletion
@@ -29,7 +29,7 @@ Multiple different operations and metrics will be compared (see list below). The
 ### **Work Loads**: ###
 * English words
 * URL / File paths (*Very long identical prefixes*)
-* IP Adresses
+* IP Addresses
 -------------
 
 TODO:

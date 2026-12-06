@@ -2,7 +2,7 @@
 
 ## --- Planning --- ##
   * Decide what metrics and sub-metrics to test
-  * Plan out out what specific operations/methods to implement in Trie classes
+  * Plan out what specific operations/methods to implement in Trie classes
   * Define different work loads to perform tests with
   * Draft format and storage plans for the official test results
   * Choose which types of data visualizations will be best for project
@@ -13,11 +13,11 @@ ___________
 *Tries: Standard Trie, Compressed Trie*
   * Start with creating standard Trie class and implementing chosen methods
   * Add detailed docstring and function definitions
-  * Create and run test_case modules, then peform various functionality tests on data structure
+  * Create and run test_case modules, then perform various functionality tests on data structure
   * Revise data structure code based on test case results until perfect score is achieved
   * Repeat all previous steps for Compressed Trie
 ### Test Data Creation: ###
-*Work load types: English Words, URLs, IP Adresses*
+*Work load types: English Words, URLs, IP Addresses*
   * Create test data generation in work_loads.py for a specific work load type
   * Test work load generation functions for accuracy and suitability in work_load_tests.py
   * Revise work load generation functions based on analysis of test results
